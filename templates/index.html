@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Deteksi Jerawat</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">ANALISIS CITRA</p>
+        <h1>Deteksi Jerawat</h1>
+        <p class="intro">Unggah foto untuk melihat objek yang dideteksi oleh model YOLO.</p>
+      </header>
+
+      <aside class="notice">
+        <span class="notice-icon" aria-hidden="true">i</span>
+        <p>Hasil ini hanya untuk demonstrasi dan edukasi, bukan diagnosis medis. Konsultasikan kondisi kulit dengan tenaga medis.</p>
+      </aside>
+
+      <section class="card">
+        <form method="post" enctype="multipart/form-data">
+          <label class="field-label" for="image">Pilih foto kulit</label>
+          <label class="upload-area" for="image">
+            <span class="upload-icon" aria-hidden="true">↑</span>
+            <span class="upload-title" id="file-name">Pilih gambar dari perangkat</span>
+            <span class="upload-hint">JPG, PNG, atau WEBP · Maksimal 10 MB</span>
+            <input id="image" name="image" type="file" accept=".jpg,.jpeg,.png,.webp">
+          </label>
+
+          <div class="confidence-heading">
+            <label class="field-label" for="confidence">Ambang confidence</label>
+            <output id="confidence-value" for="confidence">{{ confidence|default("0.25") }}</output>
+          </div>
+          <input
+            class="confidence-slider"
+            id="confidence"
+            name="confidence"
+            type="range"
+            min="0.1"
+            max="0.9"
+            step="0.05"
+            value="{{ confidence|default('0.25') }}"
+          >
+          <p class="field-hint">Nilai lebih tinggi membuat model lebih selektif terhadap hasil deteksi.</p>
+
+          {% if error %}
+          <p class="error-message" role="alert">{{ error }}</p>
+          {% endif %}
+
+          <button class="submit-button" type="submit">
+            <span aria-hidden="true">⌕</span>
+            Deteksi foto
+          </button>
+        </form>
+      </section>
+
+      <input
+        class="camera-input"
+        id="camera-image"
+        name="camera_image"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        aria-label="Ambil foto menggunakan kamera belakang"
+      >
+      <button class="camera-bubble" id="open-camera" type="button" aria-label="Buka kamera untuk mengambil foto" title="Ambil foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M8.2 5.5 9.5 3.8h5l1.3 1.7h3.1A2.1 2.1 0 0 1 21 7.6v10.1a2.1 2.1 0 0 1-2.1 2.1H5.1A2.1 2.1 0 0 1 3 17.7V7.6a2.1 2.1 0 0 1 2.1-2.1h3.1Z"/>
+          <circle cx="12" cy="12.5" r="3.6"/>
+        </svg>
+      </button>
+
+      <dialog class="camera-dialog" id="camera-dialog" aria-labelledby="camera-dialog-title">
+        <div class="camera-dialog-content">
+          <div class="camera-dialog-heading">
+            <h2 id="camera-dialog-title">Ambil foto</h2>
+            <button class="camera-close" id="close-camera" type="button" aria-label="Tutup kamera">×</button>
+          </div>
+          <video id="camera-video" autoplay muted playsinline></video>
+          <p class="camera-message" id="camera-message" role="status">
+            Izinkan akses kamera saat diminta oleh browser.
+          </p>
+          <div class="camera-controls">
+            <button class="capture-button" id="capture-photo" type="button">Potret</button>
+            <button class="choose-button" id="choose-photo" type="button">Pilih dari perangkat</button>
+          </div>
+        </div>
+      </dialog>
+
+      <section class="image-panel preview-panel" id="preview-panel" hidden>
+        <h2>Foto yang dipilih</h2>
+        <img id="image-preview" alt="Pratinjau foto yang dipilih">
+      </section>
+
+      {% if is_human is defined and not is_human %}
+      <section class="report-card">
+        <h2>Hasil</h2>
+        <div class="severity-card not-human">
+          <span class="severity-label">Klasifikasi gambar</span>
+          <strong>Bukan Human</strong>
+          <span>Foto tidak memenuhi ambang pemeriksaan gambar manusia ({{ human_score }}).</span>
+        </div>
+        <img class="result-image" src="{{ original_image }}" alt="Foto yang tidak lolos pemeriksaan CLIP">
+        <p class="method-note">CLIP aktif untuk pemeriksaan awal. Deteksi jerawat dilewati karena gambar tidak lolos pemeriksaan.</p>
+        <details class="clip-details">
+          <summary>Skor pemeriksaan CLIP</summary>
+          <ul class="detection-list">
+            {% for item in clip_scores %}
+            <li><span>{{ item.label }}</span><strong>{{ item.score }}</strong></li>
+            {% endfor %}
+          </ul>
+        </details>
+      </section>
+      {% endif %}
+
+      {% if is_human %}
+      <section class="report-card">
+        <h2>Hasil</h2>
+        <div class="metric-grid">
+          <div class="metric-card">
+            <span>Jumlah kotak (jerawat)</span>
+            <strong>{{ lesion_count }}</strong>
+          </div>
+          <div class="metric-card">
+            <span>Tingkat keparahan</span>
+            <strong>{{ severity }}</strong>
+          </div>
+          <div class="metric-card">
+            <span>Luas kotak terhadap kulit</span>
+            <strong>{{ area_ratio }}%</strong>
+          </div>
+        </div>
+
+        <div class="severity-scale" aria-label="Kategori tingkat keparahan">
+          <div class="severity-step mild {% if severity == 'Ringan' %}active{% endif %}">
+            <strong>Ringan</strong>
+            <span>di bawah ambang sedang</span>
+          </div>
+          <div class="severity-step moderate {% if severity == 'Sedang' %}active{% endif %}">
+            <strong>Sedang</strong>
+            <span>rasio ≥ 3% atau skor ≥ 4,5</span>
+          </div>
+          <div class="severity-step severe {% if severity == 'Berat' %}active{% endif %}">
+            <strong>Berat</strong>
+            <span>rasio ≥ 9% atau skor ≥ 13,5</span>
+          </div>
+        </div>
+
+        <p class="recommendation">{{ recommendation }}</p>
+        <p class="method-note">
+          Metode: YOLOv8 (<code>weights/best.pt</code>) untuk deteksi. CLIP aktif
+          (skor kulit/wajah manusia {{ human_score }}). Skor kategori =
+          rasio area + (jumlah lesi × 0,10); skor akhir {{ severity_score }}.
+        </p>
+        <img class="result-image" src="{{ result_image }}" alt="Foto dengan kotak deteksi jerawat">
+        <details class="clip-details">
+          <summary>Detail skor pemeriksaan CLIP</summary>
+          <ul class="detection-list">
+            {% for item in clip_scores %}
+            <li><span>{{ item.label }}</span><strong>{{ item.score }}</strong></li>
+            {% endfor %}
+          </ul>
+        </details>
+      </section>
+
+      <section class="process-card">
+        <h2>Tahapan proses</h2>
+        <div class="process-grid">
+          {% for stage in stage_images %}
+          <figure class="process-step">
+            <img src="{{ stage.image }}" alt="{{ stage.title }}">
+            <figcaption>{{ stage.title }}</figcaption>
+          </figure>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
+
+      <footer>Untuk demonstrasi dan edukasi · Kategori bukan diagnosis medis</footer>
+    </main>
+    <script>
+      const fileInput = document.getElementById("image");
+      const cameraInput = document.getElementById("camera-image");
+      const fileName = document.getElementById("file-name");
+      const previewPanel = document.getElementById("preview-panel");
+      const imagePreview = document.getElementById("image-preview");
+      const confidenceSlider = document.getElementById("confidence");
+      const confidenceValue = document.getElementById("confidence-value");
+      const cameraDialog = document.getElementById("camera-dialog");
+      const cameraVideo = document.getElementById("camera-video");
+      const cameraMessage = document.getElementById("camera-message");
+      let cameraStream = null;
+
+      function showSelectedImage(input) {
+        const file = input.files[0];
+        if (!file) return;
+        fileName.textContent = file.name;
+        imagePreview.src = URL.createObjectURL(file);
+        previewPanel.hidden = false;
+      }
+
+      fileInput.addEventListener("change", () => showSelectedImage(fileInput));
+      cameraInput.addEventListener("change", () => showSelectedImage(cameraInput));
+
+      document.getElementById("open-camera").addEventListener("click", async () => {
+        cameraMessage.textContent = "Izinkan akses kamera saat diminta oleh browser.";
+        cameraDialog.showModal();
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          cameraMessage.textContent = "Akses kamera langsung memerlukan localhost atau HTTPS. Anda masih bisa memilih foto dari perangkat.";
+          return;
+        }
+
+        try {
+          cameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: "environment" } },
+            audio: false,
+          });
+          cameraVideo.srcObject = cameraStream;
+          cameraMessage.textContent = "Arahkan kamera, lalu tekan Potret.";
+        } catch (error) {
+          const messages = {
+            NotAllowedError: "Izin kamera ditolak. Izinkan kamera di browser atau pilih foto dari perangkat.",
+            NotFoundError: "Kamera tidak ditemukan. Pilih foto dari perangkat.",
+            NotReadableError: "Kamera sedang digunakan aplikasi lain. Tutup aplikasi tersebut atau pilih foto.",
+            SecurityError: "Akses kamera diblokir. Buka melalui localhost atau HTTPS.",
+          };
+          cameraMessage.textContent = messages[error.name] || "Kamera tidak dapat dibuka. Periksa izin kamera atau pilih foto dari perangkat.";
+        }
+      });
+
+      document.getElementById("capture-photo").addEventListener("click", () => {
+        if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) {
+          cameraMessage.textContent = "Kamera belum siap. Tunggu sebentar, lalu coba lagi.";
+          return;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = cameraVideo.videoWidth;
+        canvas.height = cameraVideo.videoHeight;
+        canvas.getContext("2d").drawImage(cameraVideo, 0, 0);
+        canvas.toBlob((blob) => {
+          if (!blob) {
+            cameraMessage.textContent = "Foto gagal diambil. Silakan coba lagi.";
+            return;
+          }
+
+          const file = new File([blob], `foto-kamera-${Date.now()}.jpg`, { type: "image/jpeg" });
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          cameraInput.files = transfer.files;
+          showSelectedImage(cameraInput);
+          cameraDialog.close();
+        }, "image/jpeg", 0.92);
+      });
+
+      document.getElementById("choose-photo").addEventListener("click", () => {
+        cameraDialog.close();
+        cameraInput.click();
+      });
+
+      document.getElementById("close-camera").addEventListener("click", () => cameraDialog.close());
+      cameraDialog.addEventListener("close", () => {
+        if (cameraStream) {
+          cameraStream.getTracks().forEach((track) => track.stop());
+          cameraStream = null;
+        }
+        cameraVideo.srcObject = null;
+      });
+
+      confidenceSlider.addEventListener("input", () => {
+        confidenceValue.value = Number(confidenceSlider.value).toFixed(2);
+      });
+    </script>
+  </body>
+</html>
