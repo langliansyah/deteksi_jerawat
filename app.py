@@ -42,14 +42,14 @@ def get_human_classifier():
 def check_human(image_bgr: np.ndarray) -> tuple[bool, dict[str, float]]:
     image = Image.fromarray(cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB))
     labels = [
-        "human face or human skin",
-        "animal, pet, or wildlife",
-        "cartoon, illustration, object, or scenery",
+        "a human face or visible human skin",
+        "a dog, cat, or other animal face, muzzle, or fur",
+        "a cartoon, illustration, object, or scenery",
     ]
     results = get_human_classifier()(
         image,
         candidate_labels=labels,
-        hypothesis_template="a photo of {}",
+        hypothesis_template="A photograph of {}.",
     )
     scores = {result["label"]: result["score"] for result in results}
     human_label = labels[0]
@@ -277,7 +277,7 @@ def index():
             "index.html",
             **common_result,
             is_human=False,
-            human_score=f"{clip_scores['human face or human skin']:.1%}",
+            human_score=f"{clip_scores['a human face or visible human skin']:.1%}",
         )
 
     boxes, area_ratio, annotated_bgr, prediction = detect_acne(
@@ -312,7 +312,7 @@ def index():
         "index.html",
         **common_result,
         is_human=True,
-        human_score=f"{clip_scores['human face or human skin']:.1%}",
+        human_score=f"{clip_scores['a human face or visible human skin']:.1%}",
         result_image=image_data_uri(annotated_image),
         lesion_count=len(boxes),
         severity=severity,
